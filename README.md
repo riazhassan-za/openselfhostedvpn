@@ -16,6 +16,23 @@ phone is lost.
 the hosting provider knows who rents it, so this gives privacy from your ISP and
 public Wi-Fi, not anonymity.
 
+## Quick start
+
+On a Debian 12 or 13 server with [Docker installed](#2a-install-with-docker), as root:
+
+    apt-get install -y git
+    git clone https://github.com/riazhassan-za/openselfhostvpn.git /opt/vpn
+    cd /opt/vpn
+    echo "VPN_HOST=YOUR_IP" > .env        # the server's public IPv4 address or hostname
+    docker compose up -d --build
+    docker compose exec vpn vpnctl add me phone
+
+Allow UDP 51820 and TCP 443 in your VPS provider's firewall, if it has one. Then scan the QR code
+with the WireGuard app on your phone and turn the tunnel on.
+
+If 443 is already in use, or you only want one protocol, see
+[Choose protocols and ports](#1-choose-protocols-and-ports) first.
+
 ## Contents
 
 1. [Choose protocols and ports](#1-choose-protocols-and-ports)
