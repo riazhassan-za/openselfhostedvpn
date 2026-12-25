@@ -1,0 +1,14 @@
+# Private keys, device profiles and the server's address. Never commit these.
+data/
+.env
+*.conf
+*.ovpn
+*.key
+*.crt
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

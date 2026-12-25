@@ -1,0 +1,203 @@
+#!/bin/bash
+# Manage VPN devices. Each device gets a WireGuard and an OpenVPN profile.
+set -euo pipefail
+umask 077
+
+dir=/etc/vpnctl
+clients=$dir/clients
+ccd=/etc/openvpn/server/ccd
+run=/run/openvpn-server
+
+die() { echo "error: $*" >&2; exit 1; }
+
+# Is this protocol (wireguard or openvpn) turned on?
+enabled() { [[ $(<$dir/protocols) =~ ^(both|$1)$ ]]; }
+
+usage() {
+    cat >&2 <<USAGE
+usage:
+  vpnctl add <person> <device>       create a device and show its profiles
+  vpnctl show <person> <device>      show the QR code and profile paths again
+  vpnctl list                        list devices and connection status
+  vpnctl revoke <person> [<device>]  cut off one device, or everything a person has
+USAGE
+    exit 1
+}
+
+check_name() {
+    [[ $1 =~ ^[a-z0-9][a-z0-9-]{0,19}$ ]] ||
+        die "invalid name '$1': use 1-20 lowercase letters, digits or dashes"
+}
+
+# Rebuild wg0.conf from the client directories and apply it without dropping connections.
+sync_wg() {
+    local d ip
+    {
+        cat $dir/wg-server.conf
+        for d in $clients/*/*/; do
+            [[ -e $d/ip ]] || continue
+            ip=$(<"$d/ip")
+            printf '\n[Peer]\nPublicKey = %s\nAllowedIPs = 10.66.0.%s/32, fd66:66:66::%s/128\n' \
+                "$(<"$d/wg.pub")" "$ip" "$ip"
+        done
+    } > /etc/wireguard/wg0.conf.new
+    mv /etc/wireguard/wg0.conf.new /etc/wireguard/wg0.conf
+    if [[ -e /sys/class/net/wg0 ]]; then
+        wg syncconf wg0 <(wg-quick strip wg0)
+    fi
+}
+
+# Put the current server address and ports into the stored profiles.
+update_profiles() {
+    local d endpoint
+    endpoint=$(<$dir/endpoint)
+    for d in $clients/*/*/; do
+        [[ -e $d/ip ]] || continue
+        sed -i "s/^Endpoint = .*/Endpoint = $endpoint:$(<$dir/wireguard-port)/" "$d"/*.conf
+        sed -i "s/^remote .*/remote $endpoint $(<$dir/openvpn-port)/" "$d"/*.ovpn
+    done
+}
+
+free_ip() {
+    local used n
+    used=" $(cat $clients/*/*/ip 2>/dev/null | tr '\n' ' ')"
+    for n in {2..254}; do
+        [[ $used == *" $n "* ]] || { echo "$n"; return; }
+    done
+    die "no free addresses left (253 devices maximum)"
+}
+
+add() {
+    local d=$clients/$1/$2 name=$1-$2 endpoint ip cn
+    [[ ! -e $d ]] || die "$1 $2 already exists"
+    endpoint=$(<$dir/endpoint)
+    ip=$(free_ip)
+    # Unique per issue, so a revoked certificate stays dead if the name is reused.
+    cn=$name-$(openssl rand -hex 4)
+
+    # Not local: the EXIT trap runs after this function has returned.
+    tmp=$(mktemp -d $dir/new.XXXXXX)
+    trap 'rm -rf "$tmp"' EXIT
+    echo "$ip" > "$tmp/ip"
+    echo "$cn" > "$tmp/cn"
+
+    wg genkey > "$tmp/wg.key"
+    wg pubkey < "$tmp/wg.key" > "$tmp/wg.pub"
+    cat > "$tmp/$name.conf" <<CONF
+[Interface]
+PrivateKey = $(<"$tmp/wg.key")
+Address = 10.66.0.$ip/32, fd66:66:66::$ip/128
+DNS = 10.66.0.1
+
+[Peer]
+PublicKey = $(wg pubkey < $dir/wg.key)
+Endpoint = $endpoint:$(<$dir/wireguard-port)
+AllowedIPs = 0.0.0.0/0, ::/0
+CONF
+
+    openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+        -subj "/CN=$cn" -keyout "$tmp/ovpn.key" -out "$tmp/ovpn.csr" 2>/dev/null
+    openssl x509 -req -in "$tmp/ovpn.csr" -days 3650 -CA $dir/pki/ca.crt -CAkey $dir/pki/ca.key \
+        -extfile <(printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage=clientAuth\n') \
+        -out "$tmp/ovpn.crt" 2>/dev/null
+    cat > "$tmp/$name.ovpn" <<CONF
+client
+dev tun
+proto tcp-client
+remote $endpoint $(<$dir/openvpn-port)
+nobind
+persist-tun
+resolv-retry infinite
+remote-cert-tls server
+verify-x509-name vpnctl-server name
+tls-version-min 1.2
+data-ciphers AES-256-GCM:CHACHA20-POLY1305
+<ca>
+$(<$dir/pki/ca.crt)
+</ca>
+<cert>
+$(<"$tmp/ovpn.crt")
+</cert>
+<key>
+$(<"$tmp/ovpn.key")
+</key>
+<tls-crypt>
+$(<$dir/pki/tls-crypt.key)
+</tls-crypt>
+CONF
+    rm "$tmp"/{wg.key,ovpn.key,ovpn.csr,ovpn.crt}
+
+    mkdir -p "$clients/$1"
+    mv "$tmp" "$d"
+    install -m 644 /dev/null "$ccd/$cn"
+    sync_wg
+    show "$1" "$2"
+}
+
+show() {
+    local f=$clients/$1/$2/$1-$2
+    [[ -e $f.conf ]] || die "no such device: $1 $2"
+    if enabled wireguard; then
+        qrencode -t ansiutf8 < "$f.conf"
+        echo "WireGuard: scan the code above, or import $f.conf"
+    fi
+    if enabled openvpn; then
+        echo "OpenVPN:   import $f.ovpn"
+    fi
+}
+
+list() {
+    local d ip cn seen wg ovpn now
+    now=$(date +%s)
+    printf '%-20s %-20s %-14s %s\n' PERSON DEVICE WIREGUARD OPENVPN
+    for d in $clients/*/*/; do
+        [[ -e $d/ip ]] || continue
+        cn=$(<"$d/cn")
+        seen=0
+        ! enabled wireguard || seen=$(wg show wg0 latest-handshakes | awk -v k="$(<"$d/wg.pub")" '$1 == k { print $2 }')
+        # An active WireGuard session renews its handshake at least every 3 minutes.
+        if ! enabled wireguard; then wg=off
+        elif [[ ${seen:-0} == 0 ]]; then wg=-
+        elif (( now - seen < 180 )); then wg=connected
+        else wg="$(( (now - seen) / 60 ))m ago"; fi
+        ovpn=-
+        if ! enabled openvpn; then ovpn=off
+        elif grep -q "^CLIENT_LIST,$cn," $run/status-vpn.log 2>/dev/null; then ovpn=connected; fi
+        d=${d%/}
+        printf '%-20s %-20s %-14s %s\n' "$(basename "${d%/*}")" "${d##*/}" "$wg" "$ovpn"
+    done
+}
+
+revoke() {
+    local d cn targets=("$clients/$1"/${2:-*}/)
+    [[ -e ${targets[0]} ]] || die "no such device: $*"
+    for d in "${targets[@]}"; do
+        cn=$(<"$d/cn")
+        rm -f "$ccd/$cn"
+        rm -r "$d"
+        if [[ -S $run/mgmt.sock ]]; then
+            printf 'kill %s\nquit\n' "$cn" | socat -t 2 - UNIX-CONNECT:$run/mgmt.sock >/dev/null ||
+                echo "warning: could not disconnect $cn from OpenVPN; restart the VPN server to force it" >&2
+        fi
+        echo "revoked $1 $(basename "$d")"
+    done
+    rmdir --ignore-fail-on-non-empty "$clients/$1"
+    sync_wg
+}
+
+[[ $EUID -eq 0 ]] || die "run as root"
+[[ -d $clients ]] || die "not installed; run install.sh first"
+exec 9> $dir/lock
+flock 9
+
+cmd=${1:-}
+[[ $# -eq 0 ]] || shift
+for arg in "$@"; do check_name "$arg"; done
+case $cmd:$# in
+    add:2) add "$@" ;;
+    show:2) show "$@" ;;
+    list:0) list ;;
+    revoke:1 | revoke:2) revoke "$@" ;;
+    sync:0) update_profiles; sync_wg ;; # used at install and container start
+    *) usage ;;
+esac

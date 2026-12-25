@@ -1,0 +1,4 @@
+*
+!configure.sh
+!docker-entrypoint.sh
+!vpnctl

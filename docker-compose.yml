@@ -1,0 +1,27 @@
+services:
+  vpn:
+    extends:
+      file: docker-ports.yml
+      service: ${PROTOCOLS:-both}
+    build: .
+    restart: unless-stopped
+    environment:
+      VPN_HOST: ${VPN_HOST:?set it in .env to the public IPv4 address or hostname of this server}
+      PROTOCOLS: ${PROTOCOLS:-both}
+      OPENVPN_PORT: ${OPENVPN_PORT:-443}
+      WIREGUARD_PORT: ${WIREGUARD_PORT:-51820}
+    volumes:
+      - ./data:/etc/vpnctl # all keys and device profiles
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.ip_forward: 1
+      net.ipv6.conf.all.forwarding: 1
+      net.ipv6.conf.all.disable_ipv6: 0
+      net.ipv6.conf.default.disable_ipv6: 0
+
+networks:
+  default:
+    enable_ipv6: true

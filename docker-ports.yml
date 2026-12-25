@@ -1,0 +1,12 @@
+# Ports to publish for each PROTOCOLS setting; used by docker-compose.yml.
+services:
+  both:
+    ports:
+      - "${WIREGUARD_PORT:-51820}:${WIREGUARD_PORT:-51820}/udp"
+      - "${OPENVPN_PORT:-443}:${OPENVPN_PORT:-443}/tcp"
+  wireguard:
+    ports:
+      - "${WIREGUARD_PORT:-51820}:${WIREGUARD_PORT:-51820}/udp"
+  openvpn:
+    ports:
+      - "${OPENVPN_PORT:-443}:${OPENVPN_PORT:-443}/tcp"
