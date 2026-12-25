@@ -133,6 +133,17 @@ protocols that are on will connect. To copy them to your PC:
 Profiles contain private keys: anyone holding one can connect, so send them over a secure channel.
 After changing the server's address or a port, import the profiles again on each device.
 
+### Check which protocols are on
+
+    docker compose exec vpn cat /etc/vpnctl/protocols     # Docker, in /opt/vpn
+    cat /etc/vpnctl/protocols                             # direct install
+
+This prints `both`, `wireguard` or `openvpn`. With Docker, `docker compose ps` also shows the ports
+in use: `udp` is WireGuard and `tcp` is OpenVPN.
+
+In `vpnctl list`, `off` means the protocol is turned off, and `-` means it is on but that device
+isn't connected. To change it, see [Choose protocols and ports](#1-choose-protocols-and-ports).
+
 ## 4. Connect from Windows
 
 **WireGuard (use this first, if it's on)**
