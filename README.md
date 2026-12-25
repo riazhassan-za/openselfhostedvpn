@@ -30,8 +30,8 @@ On a Debian 12 or 13 server with [Docker installed](#2a-install-with-docker), as
 Allow UDP 51820 and TCP 443 in your VPS provider's firewall, if it has one. Then scan the QR code
 with the WireGuard app on your phone and turn the tunnel on.
 
-If 443 is already in use, or you only want one protocol, see
-[Choose protocols and ports](#1-choose-protocols-and-ports) first.
+If 443 is already in use, or you only want one protocol, add that to `.env` before running
+`docker compose up`. See [How to set them](#how-to-set-them).
 
 ## Contents
 
@@ -41,6 +41,9 @@ If 443 is already in use, or you only want one protocol, see
 4. Connect from [Windows](#4-connect-from-windows) or [Android](#5-connect-from-android)
 
 ## 1. Choose protocols and ports
+
+Decide these before you install. All of them are optional: with none set, you get both protocols on
+the default ports.
 
 | Setting | Default | Values |
 |---|---|---|
@@ -60,6 +63,33 @@ Open the port of each protocol you use in your VPS provider's firewall, if it ha
 Below, `vpn.example.com` is your server. Use a hostname if you have one, otherwise the public IPv4
 address. With a hostname you can move to another server later without changing the profiles' address.
 
+### How to set them
+
+**With Docker**, put them in a file called `.env` in `/opt/vpn`, next to `docker-compose.yml`, one per
+line. Create it after `git clone` and **before** `docker compose up`. For example, with `nano .env`:
+
+    VPN_HOST=vpn.example.com
+    PROTOCOLS=both
+    WIREGUARD_PORT=51820
+    OPENVPN_PORT=8443
+
+Only `VPN_HOST` is required. Leave out any other line to use its default.
+
+**Without Docker**, there is no `.env` file. Put them in front of the install command, on the same line:
+
+    PROTOCOLS=both OPENVPN_PORT=8443 bash install.sh vpn.example.com
+
+The installer remembers them, so you only need to give them again to change them.
+
+### Changing them later
+
+- **Docker:** edit `.env`, then run `docker compose up -d` in `/opt/vpn`. Editing the file does nothing
+  until you run that, and `docker compose restart` is not enough.
+- **Without Docker:** run the install command again with the new value.
+
+Your keys and devices are kept. If you changed a port, open it in the firewall and import the profiles
+again on each device.
+
 ## 2a. Install with Docker
 
 Install Docker from its official repository, as root on the server:
@@ -75,18 +105,15 @@ Install Docker from its official repository, as root on the server:
 
 Then download and start the VPN server:
 
-    apt-get install -y git
+    apt-get install -y git nano
     git clone https://github.com/riazhassan-za/openselfhostedvpn.git /opt/vpn
     cd /opt/vpn
-    echo "VPN_HOST=vpn.example.com" > .env
-    echo "PROTOCOLS=wireguard" >> .env    # optional: run just one (or openvpn)
-    echo "OPENVPN_PORT=8443" >> .env      # optional: if 443 is taken
+    nano .env                             # add VPN_HOST and any other settings, see section 1
     docker compose up -d --build
     docker compose logs                   # check for errors
 
 It starts again by itself after a reboot. Keys and profiles are in `/opt/vpn/data`.
 
-- **Change a setting:** edit `.env`, then `docker compose up -d`.
 - **Update:** `git pull && docker compose build --pull --no-cache && docker compose up -d`.
 - **ufw:** ports published by Docker bypass ufw, so no ufw rules are needed.
 
@@ -142,7 +169,7 @@ This prints `both`, `wireguard` or `openvpn`. With Docker, `docker compose ps` a
 in use: `udp` is WireGuard and `tcp` is OpenVPN.
 
 In `vpnctl list`, `off` means the protocol is turned off, and `-` means it is on but that device
-isn't connected. To change it, see [Choose protocols and ports](#1-choose-protocols-and-ports).
+isn't connected. To change it, see [Changing them later](#changing-them-later).
 
 ## 4. Connect from Windows
 
