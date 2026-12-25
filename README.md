@@ -1,4 +1,4 @@
-# OpenSelfHostVPN for Debian
+# OpenSelfHostedVPN for Debian
 
 **A self-hosted VPN server for Debian 12 and 13.** Run WireGuard, OpenVPN or
 both on your own VPS, with Docker or without, and connect from Windows and
@@ -21,7 +21,7 @@ public Wi-Fi, not anonymity.
 On a Debian 12 or 13 server with [Docker installed](#2a-install-with-docker), as root:
 
     apt-get install -y git
-    git clone https://github.com/riazhassan-za/openselfhostvpn.git /opt/vpn
+    git clone https://github.com/riazhassan-za/openselfhostedvpn.git /opt/vpn
     cd /opt/vpn
     echo "VPN_HOST=YOUR_IP" > .env        # the server's public IPv4 address or hostname
     docker compose up -d --build
@@ -76,7 +76,7 @@ Install Docker from its official repository, as root on the server:
 Then download and start the VPN server:
 
     apt-get install -y git
-    git clone https://github.com/riazhassan-za/openselfhostvpn.git /opt/vpn
+    git clone https://github.com/riazhassan-za/openselfhostedvpn.git /opt/vpn
     cd /opt/vpn
     echo "VPN_HOST=vpn.example.com" > .env
     echo "PROTOCOLS=wireguard" >> .env    # optional: run just one (or openvpn)
@@ -95,8 +95,8 @@ It starts again by itself after a reboot. Keys and profiles are in `/opt/vpn/dat
 As root on the server:
 
     apt-get install -y git
-    git clone https://github.com/riazhassan-za/openselfhostvpn.git
-    cd openselfhostvpn
+    git clone https://github.com/riazhassan-za/openselfhostedvpn.git
+    cd openselfhostedvpn
     bash install.sh vpn.example.com
 
     # or with settings, for example:
